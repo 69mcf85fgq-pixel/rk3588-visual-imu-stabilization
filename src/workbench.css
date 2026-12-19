@@ -1,0 +1,33 @@
+window,viewport,.main,.document {background:#101e2e; color:#eef6fc;}
+label,button {font-family:"Noto Sans CJK SC","WenQuanYi Micro Hei",sans-serif;font-size:14px;}
+.rail {background:#091522; padding:32px 17px 23px;}
+.main {padding:26px 32px 16px;}
+.mark {color:#6bdccc; font-size:12px; font-weight:700; letter-spacing:1px;margin:2px 12px;}
+.brand {font-size:24px;font-weight:700; margin:0 12px 28px;}
+.heading {font-size:25px;font-weight:700;}
+.sub {margin:8px 0 22px; color:#b7c8db;}
+.item {font-size:16px;font-weight:700;}
+.body,.small,.footer {color:#b5c8d9;font-size:14px;}
+.small {font-size:12px;margin-left:12px;}
+.footer {font-size:13px;margin-top:10px;}
+button {background-image:none; border:none;box-shadow:none;text-shadow:none;background:#283f57;color:#dfedfb; padding:9px 16px; border-radius:7px; font-weight:600;transition:background-color 120ms;}
+button:hover {background:#395775;}
+button:active {background:#1d3346;}
+button:focus {outline:2px solid #70dfd2;outline-offset:-2px;}
+button.nav {padding:13px 15px;background:transparent;color:#afc3d6;}
+button.nav:hover {background:#192e43;}
+button.nav.selected {background:#163d44;color:#87ecdb;}
+button.primary {background:#76e6d1;color:#08272b;}
+button.primary:hover {background:#9ef3e5;}
+button.primary:active {background:#58bea9;}
+button.link {color:#9ecaf0; background:transparent;padding:5px;}
+button.link:hover {background:#223e56;}
+.primaryrow {background:#193649;border-radius:10px;padding:22px 22px;}
+.row {padding:14px 8px;border-bottom:1px solid #263a4e;}
+.status {padding:8px 4px 12px;border-bottom:1px solid #263a4e;}
+.section {font-size:13px;color:#9cb3c9;font-weight:700;margin:24px 4px 6px;}
+.ok {color:#8de2d1;font-size:13px;}
+.warn {color:#ffc579;font-size:13px;}
+.document {padding:24px;}
+.document .item {margin-top:8px;}
+.document .body {color:#d3e2ef;}

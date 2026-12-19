@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0
+// Offline verification only. Resolve GPIO4's phandle from the input DTB.
+/dts-v1/;
+/plugin/;
+
+/ {
+    fragment@0 {
+        target-path = "/i2c@feca0000";
+        __overlay__ {
+            #address-cells = <1>;
+            #size-cells = <0>;
+
+            imu@68 {
+                compatible = "k8c-lab,mpu6050";
+                reg = <0x68>;
+                interrupt-parent = <@GPIO4_PHANDLE@>;
+                interrupts = <13 1>; /* GPIO4_B5, rising edge */
+                status = "okay";
+            };
+        };
+    };
+};

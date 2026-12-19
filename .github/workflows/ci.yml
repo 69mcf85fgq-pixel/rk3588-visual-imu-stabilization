@@ -1,0 +1,28 @@
+name: Host checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          path: k8c-imu-iio
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: 69mcf85fgq-pixel/stm32g431-can-bootloader
+          path: k8c-g431-can
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: 69mcf85fgq-pixel/rk3588-event-camera
+          path: smart-camera-v2
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libopencv-dev libgdk-pixbuf-2.0-dev libjpeg-dev
+      - working-directory: k8c-imu-iio
+        run: |
+          bash run.sh test
+          bash run.sh build

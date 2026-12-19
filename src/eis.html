@@ -1,0 +1,114 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>K8C · 水平防抖对照实验</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f6;color:#102e39;font:15px/1.65 "Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1100px;margin:auto;padding:32px 4%}header,nav,.flex{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+header{font:600 12px monospace;letter-spacing:1.4px;border-bottom:1px solid #cdd8da;padding-bottom:16px;color:#47707a}
+h1{font-size:clamp(26px,4vw,38px);letter-spacing:-1px;margin:21px 0 10px}h2{font-size:18px;margin:0}p{margin:8px 0}small,.muted{font-size:13px;color:#496470}
+button{font:inherit;font-size:14px;cursor:pointer;color:#245067;background:#fff;border:1px solid #cbdbdd;border-radius:7px;padding:6px 14px}
+button[aria-pressed=true]{background:#123e48;color:#fff;border-color:#123e48}
+section{padding:21px 24px;margin:18px 0;background:white;border-radius:13px;border:1px solid #dce3e5}
+#note{background:#e0efed;padding:16px 20px;border-left:4px solid #008675;margin:17px 0}
+#scores{display:grid;grid-template-columns:repeat(4,1fr);gap:22px}
+.metric{border-top:3px solid;padding-top:10px}.metric b{font-size:31px;letter-spacing:-1px;margin-right:8px}.metric small{display:block}
+canvas{width:100%;height:255px;display:block;margin:10px 0 0;cursor:crosshair}#hover{font-size:14px;min-height:25px;text-align:center}
+table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap}th,td{text-align:right;padding:10px 6px;border-bottom:1px solid #e8edee}th{color:#54707b;font-weight:500}td:first-child,th:first-child{text-align:left}footer{padding:0 2px 16px;color:#4b6670;font-size:13px}
+@media(max-width:680px){main{padding:15px 3%}section{padding:14px 10px}#scores{gap:8px;grid-template-columns:repeat(2,1fr)}.metric b{display:block;font-size:22px}.metric small{font-size:11px}button{font-size:12px;padding:5px 8px}}
+@media print{section{break-inside:avoid}body{background:white}main{padding:0}button[aria-pressed=false]{display:none}}
+</style>
+<main>
+<header><span>K8C &nbsp; / &nbsp; VISION + IMU</span><span>RK3588 &nbsp;·&nbsp; G431 &nbsp;·&nbsp; MPU6050</span></header>
+<h1>水平防抖对照实验</h1>
+<div class="flex"><nav id="tabs"></nav><small id="meta"></small></div>
+<div id="note"></div>
+<div id="slices" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px"></div>
+<small id="timing"></small><p id="imu"></p><div id="recovery" style="line-height:1.7"></div>
+<section><div class="flex"><h2>水平残差 RMS</h2><small>折算到 1280 像素原图宽度，数值越小越好</small></div>
+<div id="scores" style="margin-top:16px"></div></section>
+<section><div class="flex"><h2 id="plotname">运动轨迹</h2><nav id="modes"></nav></div>
+<canvas id="plot" aria-label="画面运动和补偿随时间变化曲线"></canvas><div id="hover"></div>
+<p class="muted" id="caption"></p></section>
+<section><h2>画面稳定性与处理开销</h2>
+<div style="overflow:auto"><table><thead><tr><th>方案</th><th>残差 P95<br>px</th><th>平移速度 P95<br>px/s</th><th>接近边界<br>≥90% · 帧</th><th>保留视野<br>面积</th><th>控制 P95<br>μs</th><th>预览等待下限<br>ms</th></tr></thead><tbody id="tbl"></tbody></table></div>
+<p id="foot" class="muted"></p><p class="muted">控制耗时为板端离线单次运行的墙钟时间，包含调度波动。公共光流、图像显示和评估器单独计算。原画沿用同一预览队列。等待下限来自程序设定，不能当成端到端延迟。</p></section>
+<section><h2>如何读结果</h2>
+<p>对同一批原始 JPEG，重用 160×90 实时光流算法。三路补偿分别生成 640×360 灰度图，用另一组固定网格点重新追踪四路背景。融合只用预定等待时间内按主机时间戳可见的样本，重放无法还原实际线程调度。</p>
+<p>将当前水平位置与前后各 100 ms 位置的中点相减。匀速平移的残差接近零，主动急转和运动模糊也会影响结果。P95 是绝对残差的第 95 百分位。平移速度取两端位置差除以 0.2 秒，可帮助检查是否压制了主动运动。</p>
+<p id="coverage"></p><p id="proxy"></p><p id="cal" class="muted"></p></section>
+<footer>本地分析 · 报告只包含统计与曲线，不含图像。仅评估水平运动，未测旋转、滚动快门或长期稳定性。</footer>
+</main>
+<script>
+const sets=__DATA__, $=id=>document.getElementById(id),canvas=$('plot'),c=canvas.getContext('2d')
+const names=['原始画面','新版纯视觉','新版融合','旧版融合'],keys=['raw','vision','fusion','baseline'],colors=['#627684','#1763ca','#00846c','#b76329']
+let active=0,mode=0,cursor=null
+function buttons(id,texts,idx,fn){let el=$(id);el.replaceChildren();texts.forEach((x,i)=>{let b=document.createElement('button');b.textContent=x;b.setAttribute('aria-pressed',i===idx);b.onclick=()=>{fn(i);cursor=null;render()};el.append(b)})}
+function fmt(x){return x==null?'—':x.toFixed(Math.abs(x)<1?3:2)}
+function render(){
+ const s=sets[active].s
+ buttons('tabs',sets.map((d,i)=>'样本 '+(i+1)+' · '+(d.s.gyro_peak<2?'低角速度':'转动')+' '+d.s.duration.toFixed(1)+' s'),active,i=>active=i)
+ buttons('modes',['新旧残差','新旧补偿','视觉与融合'],mode,i=>mode=i)
+ $('meta').textContent=s.bag+'　'+s.frames+' 帧　'+s.gyro_count+' 对 IMU'
+ let diff=s.baseline.rms-s.fusion.rms
+ $('note').textContent=(s.assisted===0?'陀螺仪未参与有效补偿。':'新版融合相对旧版的 RMS '+(diff>0?'降低 ':diff<0?'增加 ':'变化 ')+fmt(Math.abs(diff))+' px，残差 P95 从 '+fmt(s.baseline.p95)+' 变为 '+fmt(s.fusion.p95)+' px。'+(s.fusion.p95>s.raw.p95?'融合的残差 P95 高于原画。':''))+'  共 '+s.valid+' / '+s.frames+' 个窗口中心可比较。'
+ $('note').style.background=s.coverage_ok?'#e0efed':'#fff0d8'
+ $('note').style.borderColor=s.coverage_ok?'#008675':'#c17915'
+ if(!s.coverage_ok) $('note').textContent='有效轨迹不足，仅供排查。共 '+s.valid+' / '+s.frames+' 个可比较窗口，不能据此判断整段防抖效果。请增加照明，选有纹理的静止背景，减小转动幅度。'
+ $('slices').replaceChildren(...s.windows.map(w=>{
+   const tag=document.createElement('span')
+   tag.textContent=w.start+'–'+Math.min(w.start+2,s.duration).toFixed(1)+' 秒　'+w.valid+'/'+w.frames
+   tag.style.cssText='font-size:13px;border-radius:6px;padding:6px 9px;background:'+(w.valid>=.55*w.frames?'#e0efed':'#fff0d8')
+   return tag
+ }))
+ $('timing').textContent='每段显示可比较窗口数 / 帧数。平均 '+((s.frames-1)/s.duration).toFixed(1)+' fps，间隔 ≥65 ms 共 '+s.slow_frames+' 次，时间间隔触发重置 '+s.resets+' 次。'
+ const gaps=s.imu_gaps.map(([a,b])=>a.toFixed(2)+'–'+b.toFixed(2)+' 秒（'+Math.round((b-a)*1000)+' ms）')
+ $('imu').textContent='±40 ms 内姿态配对 '+s.imu_paired+' / '+s.frames+' 帧。'+(gaps.length?'姿态间隔超过 90 ms 的区间用橙色标出。'+gaps.slice(0,4).join('、')+(gaps.length>4?' 等 '+gaps.length+' 段':'')+'。':'')+'融合路径包含视觉回退，逐帧悬停可查 IMU 是否参与。'
+ $('imu').textContent+='  帧间积分 '+s.integrated+' 次，中点插值 '+s.midpoints+' 次，完成渐入 '+s.resumed+' 次。快速分支权重达到一半的帧数为 '+s.fast_frames+'。'
+ const points=sets[active].points
+ const recovery=s.imu_gaps.slice(0,4).map(([a,b],i)=>{
+   const group=points.filter(p=>p[0]>=a && p[0]<=b)
+   const next=s.imu_gaps[i+1]?.[0]??Infinity
+   const first=points.findIndex(p=>p[0]>b && p[0]<next && p[8])
+   const detail=document.createElement('div')
+   detail.style.cssText='padding:12px 16px;border-left:3px solid #ba6b12;background:#fff5e6;margin:8px 0'
+   const change=first>0?Math.abs(points[first][6]-points[first-1][6]):null
+   detail.textContent='中断 '+(i+1)+' · 该时间段有 '+group.length+' 帧图像，其中 '+group.filter(p=>!p[9]).length+' 帧未配对，IMU 参与 '+group.filter(p=>p[8]).length+' 帧。'+
+     (first<0?'后续区间未观察到 IMU 重新参与。':'离线重放在 '+points[first][0].toFixed(3)+' 秒重新采用 IMU。'+
+       (change===null?'':'该帧水平补偿量较前一帧变化 '+change.toFixed(2)+' px。该数值仅描述补偿指令，实际画面还受镜头运动影响。'))
+   return detail
+ })
+ $('recovery').replaceChildren(...recovery)
+ $('scores').innerHTML=keys.map((m,i)=>'<div class="metric" style="border-color:'+colors[i]+'"><strong style="color:'+colors[i]+'">'+names[i]+'</strong><div><b>'+fmt(s[m].rms)+'</b> px</div><small>'+(!i?'参考基准':!s.coverage_ok?'仅限有效窗口':s.raw.rms<.1?'原画残差小于 0.1 px':('比原画'+(s[m].rms>s.raw.rms?'高 ':'低 ')+Math.abs(100*(1-s[m].rms/s.raw.rms)).toFixed(1)+'%'))+'</small></div>').join('')
+ $('tbl').innerHTML=keys.map((m,i)=>'<tr>'+[names[i],fmt(s[m].p95),fmt(s[m].pan_p95),s[m].near,i?(100/s.zoom**2).toFixed(1)+'%':'100%',fmt(s[m].update_us),i===2?s.fusion_wait_ms:i===3?s.baseline_wait_ms:45].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')
+ $('foot').textContent='解码缩略图与光流 P95 '+(s.flow_p95_us/1000).toFixed(2)+' ms。融合采用陀螺仪 '+s.assisted+' 次，预测不一致或越界拒绝 '+s.rejected+' 次。新版在 '+s.previewed+' 帧使用队列中的下一帧，按取帧时间加 5 ms 光流预算判断。接近边界表示用去至少 90% 的水平补偿余量。'
+ $('coverage').textContent='四路共同有效窗口覆盖 '+(100*s.valid/s.frames).toFixed(1)+'%。首尾不足 100 ms、轨迹中断和追踪失败的区间均排除。快速运动时更容易丢失跟踪，不能将局部结果外推到整段。'
+ $('proxy').textContent='交叉检查使用输入光流加已知补偿位移估算，在 '+s.proxy_count+' 个窗口中，原画、新版视觉、新版融合、旧版融合 RMS 依次为 '+s.proxy_rms.map(fmt).join(' / ')+' px。这组数据复用了控制输入，仅作敏感性分析。'
+ $('cal').textContent='本次评估使用当前标定 · '+('XYZ'[s.model.axis-1])+' 轴 · 时移 '+s.model.lag_ms+' ms · 增益 '+s.model.gain.toFixed(3)+' 分析像素/度 · 峰值角速度 '+s.gyro_peak.toFixed(2)+' °/s'
+ $('plotname').textContent=mode===1?'补偿量 · px':'水平残差 · px'
+ $('caption').textContent=['灰线为原画，棕线为旧版融合，绿线为新版融合。浅色竖条是无效窗口，不填零。','棕线为旧版融合，绿线为新版融合，橙色横线为水平补偿上限。','蓝线为新版视觉，绿线为新版融合。移动指针查看同一帧的读数。'][mode]
+ draw()
+}
+function draw(){
+ const {s,points}=sets[active],W=canvas.clientWidth,H=canvas.clientHeight,d=devicePixelRatio||1
+ canvas.width=W*d;canvas.height=H*d;c.scale(d,d);c.font='12px sans-serif'
+ const modes=[[1,4,3],[7,6],[2,3]][mode],lim=1280*.46*(1-1/s.zoom)
+ let max=mode===1?lim*1.12:Math.max(.01,...points.flatMap(p=>modes.map(k=>Math.abs(p[k]))))*1.06
+ const X=t=>58+(W-74)*t/s.duration,Y=v=>12+(H-44)*(1-v/max)/2
+ if(!mode){c.fillStyle='#eef1f3';for(let p of points)if(p[1]==null)c.fillRect(X(p[0])-1,12,W/points.length+1,H-44)}
+ function line(x,y,a,b,col){c.strokeStyle=col;c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke()}
+ c.fillStyle='#456170';c.textAlign='right'
+ for(let i=-2;i<=2;i++){let y=Y(max*i/2);line(58,y,W-16,y,i?'#dae3e6':'#879daa');c.fillText((max*i/2).toFixed(max<1?3:1),51,y+4)}
+ c.textAlign='center';for(let i=0;i<=5;i++)c.fillText((i*s.duration/5).toFixed(1)+'s',X(i*s.duration/5),H-9)
+ c.fillStyle='rgba(230,145,35,.22)'
+ for(let [a,b] of sets[active].s.imu_gaps){
+   const x=Math.max(58,X(a)),end=Math.min(W-16,X(b))
+   if(end>x)c.fillRect(x,12,end-x,H-44)
+ }
+ if(mode===1)for(let y of [Y(lim),Y(-lim)])line(58,y,W-16,y,'#d68832')
+ modes.forEach(k=>{c.strokeStyle=colors[mode===1?k-4:k-1];c.lineWidth=k==modes.at(-1)?1.55:2;c.beginPath();let up=true;for(let p of points){if(p[k]==null){up=true;continue}c[up?'moveTo':'lineTo'](X(p[0]),Y(p[k]));up=false}c.stroke()})
+ const p=cursor==null?points.find(p=>p[1]!=null):points.reduce((a,b)=>Math.abs(X(a[0])-cursor)<Math.abs(X(b[0])-cursor)?a:b)
+ line(X(p[0]),12,X(p[0]),H-32,'#193842')
+ $('hover').textContent=p[0].toFixed(2)+' s　'+modes.map(k=>names[mode===1?k-4:k-1]+' '+fmt(p[k])).join('　')+' px'+(p[8]?'　· '+(p[10]==='integral'?'积分':'插值')+' '+Math.round(p[11]*100)+'%':'　· 未用 IMU')+'　快速权重 '+Math.round(p[12]*100)+'%'+(p[9]?'':'　· 缺少配对')
+}
+canvas.onpointermove=e=>{cursor=e.clientX-canvas.getBoundingClientRect().left;draw()};window.onresize=draw;render()
+</script></html>
