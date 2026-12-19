@@ -14,11 +14,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: 69mcf85fgq-pixel/stm32g431-can-bootloader
+          ref: 5aeb34aff4bef1ed49a47829618ab0f47f21a4d3
           path: k8c-g431-can
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: 69mcf85fgq-pixel/rk3588-event-camera
+          ref: ab56db71d2d4c2b20211bb7c270675537f0bfe72
           path: smart-camera-v2
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libopencv-dev libgdk-pixbuf-2.0-dev libjpeg-dev

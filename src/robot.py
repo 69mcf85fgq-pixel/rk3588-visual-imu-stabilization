@@ -1,7 +1,6 @@
 """Convert a body-relative quaternion to the 3D view without Euler interpolation."""
 import ctypes as ct
 from pathlib import Path
-import cairo
 from pose import matrix,mul
 
 def relative(base,q):
@@ -27,6 +26,7 @@ class Head:
             pixels=bytearray(size*size*4)
             a=(ct.c_float*9)(*view_matrix(q or (1,0,0,0)))
             self.render(ct.addressof(ct.c_ubyte.from_buffer(pixels)),size,a,int(q is not None))
+            import cairo
             self.surface=cairo.ImageSurface.create_for_data(pixels,cairo.FORMAT_ARGB32,size,size)
             self.key=key
         c.save()
@@ -77,6 +77,7 @@ class LiveHead(Head):
         if result is not None:
             self.key,pixels=result
             size=self.key[1]
+            import cairo
             self.surface=cairo.ImageSurface.create_for_data(pixels,cairo.FORMAT_ARGB32,size,size)
         if not self.key or (self.key[0] is None)!=(q is None):return
         c.save()
